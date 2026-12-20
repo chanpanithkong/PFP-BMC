@@ -1,0 +1,34 @@
+# Isolated test run: throwaway Postgres and Redis, no published ports, nothing shared with the demo stack.
+# docker compose -f docker-compose.test.yml run --rm tests
+name: pfe-test
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: pfe
+      POSTGRES_PASSWORD: pfe
+    command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pfe"]
+      interval: 1s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save ""
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      retries: 30
+  tests:
+    image: pfe-backend
+    build: ./backend
+    command: python -m pytest
+    environment:
+      TEST_DATABASE_HOST: postgres
+      TEST_REDIS_HOST: redis
+    volumes:
+      - ./backend:/app:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
