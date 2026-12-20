@@ -8,4 +8,6 @@ COPY . .
 RUN useradd --system --uid 10001 app
 USER app
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+# uvicorn reads WEB_CONCURRENCY. Each process may open 15 database connections; PostgreSQL allows 100 in all.
+ENV WEB_CONCURRENCY=4
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

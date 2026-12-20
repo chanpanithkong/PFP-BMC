@@ -5,7 +5,7 @@ COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY web/package.json web/
 COPY admin/package.json admin/
-RUN npm ci --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 ARG APP
 COPY tailwind.preset.ts ./
 COPY shared shared

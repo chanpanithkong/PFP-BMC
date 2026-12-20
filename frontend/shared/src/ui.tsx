@@ -716,10 +716,12 @@ export function Modal({
   const box = useRef<HTMLDivElement | null>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  // Read while rendering: by the time effects run, an autoFocus field has already taken the focus.
+  const opener = useRef<HTMLElement | null>(null);
+  if (open && !opener.current && typeof document !== "undefined") opener.current = document.activeElement as HTMLElement | null;
   useEffect(() => {
     if (!open) return;
-    const before = document.activeElement as HTMLElement | null;
-    box.current?.focus();
+    if (!box.current?.contains(document.activeElement)) box.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close.current();
       if (e.key !== "Tab" || !box.current) return;
@@ -740,7 +742,8 @@ export function Modal({
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      before?.focus();
+      opener.current?.focus();
+      opener.current = null;
     };
   }, [open]);
   if (!open) return null;

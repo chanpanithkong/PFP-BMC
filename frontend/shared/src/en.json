@@ -1,0 +1,12 @@
+{
+  "buyer": "Buyer", "seller": "Seller", "moderator": "Moderator", "admin": "Administrator",
+  "new": "New", "pending": "In review", "approved": "Approved", "rejected": "Rejected", "available": "For sale", "reserved": "Reserved",
+  "sold": "Sold", "expired": "Ended", "open": "Open", "closed": "Closed", "active": "Active", "removed": "Removed", "not submitted": "Not submitted",
+  "male": "Male", "female": "Female", "mixed": "Mixed", "unknown": "Not known",
+  "declined": "Declined", "lot_reserved": "Another buyer reserved the lot", "lot_unavailable": "The lot is no longer available", "new_rule": "Matches a new restricted term",
+  "event.registered": "Account created", "event.profile": "Profile submitted", "event.approved": "Approved", "event.rejected": "Rejected",
+  "event.role": "Role changed", "event.submitted": "Lot submitted", "event.requeued": "Returned to review", "event.reserved": "Lot reserved",
+  "event.sold": "Lot sold", "event.expired": "Lot ended after its listing period", "event.withdrawn": "Lot withdrawn by the seller", "event.offer": "Offer opened",
+  "event.counter": "Counteroffer", "event.accepted": "Offer accepted", "event.confirm": "Collection confirmed", "event.closed": "Offer closed",
+  "event.report": "Lot reported", "event.report_resolved": "Report closed", "event.rule": "Restricted term added", "event.rule_removed": "Restricted term removed"
+}

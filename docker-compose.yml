@@ -1,0 +1,129 @@
+name: pfe
+
+x-api: &api
+  image: pfe-backend
+  build: ./backend
+  restart: unless-stopped
+  environment: &env
+    DEMO: ${DEMO:-false}
+    DATABASE_URL: postgresql+asyncpg://pfe:${POSTGRES_PASSWORD:?run setup first}@postgres:5432/pfe
+    REDIS_URL: redis://redis:6379/0
+    JWT_SECRET: ${JWT_SECRET:?run setup first}
+    COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    PUBLIC_ORIGINS: ${PUBLIC_ORIGINS:-http://localhost:8084}
+    RATE_LIMIT_FACTOR: ${RATE_LIMIT_FACTOR:-1}
+    MINIO_ENDPOINT: minio:9000
+    MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-pfe}
+    MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?run setup first}
+    KHR_PER_USD: ${KHR_PER_USD:-4100}
+    REVIEW_THRESHOLD_USD: ${REVIEW_THRESHOLD_USD:-1000}
+    LISTING_DAYS: ${LISTING_DAYS:-30}
+    SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
+    SMS_WEBHOOK_TOKEN: ${SMS_WEBHOOK_TOKEN:-}
+    TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    KHQR_PROVIDER: ${KHQR_PROVIDER:-manual}
+
+# Only nginx publishes a port. Every other service is reachable inside the network only.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pfe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: pfe
+    volumes: [pg_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pfe -d pfe"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  minio:
+    image: bitnamilegacy/minio:latest
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pfe}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes: [minio_data:/bitnami/minio/data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      retries: 20
+
+  migrate:
+    <<: *api
+    restart: "no"
+    command: alembic upgrade head
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *api
+    depends_on: &ready
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      start_period: 20s
+      start_interval: 1s
+
+  worker:
+    <<: *api
+    command: arq app.worker.WorkerSettings
+    depends_on: *ready
+
+  web:
+    image: pfe-web
+    build: { context: ./frontend, args: { APP: web } }
+    restart: unless-stopped
+
+  admin:
+    image: pfe-admin
+    build: { context: ./frontend, args: { APP: admin } }
+    restart: unless-stopped
+
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports: ["${HTTP_PORT:-8084}:80"]
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/routes.conf:/etc/nginx/routes.conf:ro
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_started }
+      admin: { condition: service_started }
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: pfe
+      PGDATABASE: pfe
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - backups:/backups
+      - minio_data:/objects:ro
+      - ./ops/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "-c", "while true; do sh /backup.sh || echo 'BACKUP FAILED'; sleep 86400; done"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  pg_data:
+  redis_data:
+  minio_data:
+  backups:

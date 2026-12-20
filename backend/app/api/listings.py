@@ -1,10 +1,13 @@
 """Catalog, listing wizard, discovery and reporting (FR-3, FR-4, FR-6, FR-7, FR-8, FR-9, FR-16)."""
+import json
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Bundle
 
 from app.core.config import get_settings
 from app.core.deps import DB, STAFF, Me, Trader, Viewer
@@ -18,6 +21,12 @@ from app.services.pricing import both, check_amount, to_usd
 
 router = APIRouter(tags=["listings"])
 PAGE = 24
+# Only what a result card shows. Plain rows cost far less than tracked objects on the busiest route (NFR-01).
+CARD = Bundle(
+    "lot", Listing.id, Listing.status, Listing.species, Listing.province, Listing.district, Listing.commune, Listing.data,
+    Listing.total, Listing.rate, Listing.certified, Listing.created_at, Listing.expires_at,
+)  # fmt: skip
+SELLER = Bundle("seller", Account.id, Account.name, Account.status, Account.contact)
 
 Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -93,7 +102,8 @@ async def search(
     offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
 ):
     query = (
-        select(Listing, Account)
+        select(CARD, SELLER)
+        .select_from(Listing)
         .join(Account, Account.id == Listing.owner)
         .where(Listing.status == "available", Listing.expires_at > now())
     )
@@ -116,10 +126,12 @@ async def search(
     if certified:
         query = query.where(Listing.certified)
     rows = (await db.execute(query.order_by(Listing.published_at.desc(), Listing.id).offset(offset).limit(PAGE + 1))).all()
-    return {
+    page = {
         "items": [lot_out(lot, owner) for lot, owner in rows[:PAGE]],
         "next_offset": offset + PAGE if len(rows) > PAGE else None,
     }
+    # Written directly: FastAPI's generic encoder took a third of the time of this busiest route (NFR-01).
+    return Response(json.dumps(page, default=datetime.isoformat, ensure_ascii=False), media_type="application/json")
 
 
 @router.get("/listings/mine")

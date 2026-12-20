@@ -32,3 +32,50 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+
+  # NFR-01 load test: docker compose -f docker-compose.test.yml run --rm load
+  load-prepare: &load
+    image: pfe-backend
+    profiles: [load]
+    command: python loadtest.py prepare
+    environment: &load-env
+      DATABASE_URL: postgresql+asyncpg://pfe:pfe@postgres:5432/pfe_load
+      REDIS_URL: redis://redis:6379/15
+      JWT_SECRET: load-test-only-secret-that-is-long-enough
+      RATE_LIMIT_FACTOR: 100000
+      MINIO_ENDPOINT: load-minio:9000
+      MINIO_ACCESS_KEY: load
+      MINIO_SECRET_KEY: load-test-only
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./backend:/app:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+  load-minio:
+    image: bitnamilegacy/minio:latest
+    profiles: [load]
+    environment: { MINIO_ROOT_USER: load, MINIO_ROOT_PASSWORD: load-test-only }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live"]
+      interval: 1s
+      retries: 60
+  load-api:
+    <<: *load
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4 --no-access-log
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 2s
+      retries: 30
+    depends_on:
+      load-prepare: { condition: service_completed_successfully }
+      load-minio: { condition: service_healthy }
+  load:
+    <<: *load
+    command: python loadtest.py run
+    environment:
+      <<: *load-env
+      LOAD_SECONDS: ${LOAD_SECONDS:-60}
+      LOAD_PAUSE: ${LOAD_PAUSE:-1}
+    depends_on:
+      load-api: { condition: service_healthy }

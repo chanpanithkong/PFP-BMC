@@ -1,0 +1,56 @@
+# NFR-04 restore check: rebuilds the newest backup beside the live system, in its own project, and reads it back.
+# docker compose -f docker-compose.restore.yml run --rm check
+# docker compose -f docker-compose.restore.yml down
+name: pfe-restore
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: pfe, POSTGRES_PASSWORD: restore, POSTGRES_DB: pfe }
+    tmpfs: /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U pfe"]
+      interval: 1s
+      retries: 30
+  restore:
+    image: postgres:16-alpine
+    environment: { PGHOST: postgres, PGUSER: pfe, PGPASSWORD: restore, PGDATABASE: pfe }
+    command: sh /restore.sh
+    volumes:
+      - backups:/backups:ro
+      - ./ops/restore.sh:/restore.sh:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+  minio:
+    image: bitnamilegacy/minio:latest
+    user: root
+    entrypoint: ["bash", "/restore-objects.sh"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pfe}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?run setup first}
+    volumes:
+      - backups:/backups:ro
+      - ./ops/restore-objects.sh:/restore-objects.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9000/minio/health/live"]
+      interval: 1s
+      retries: 60
+  check:
+    image: pfe-backend
+    command: python restore_check.py
+    environment:
+      DATABASE_URL: postgresql+asyncpg://pfe:restore@postgres:5432/pfe
+      JWT_SECRET: restore-check-only-secret-long-enough-000
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-pfe}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./backend:/app:ro
+      - backups:/backups:ro
+    depends_on:
+      restore: { condition: service_completed_successfully }
+      minio: { condition: service_healthy }
+volumes:
+  backups:
+    external: true
+    name: pfe_backups

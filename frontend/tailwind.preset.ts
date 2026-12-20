@@ -4,7 +4,7 @@ const config: Config = {
   darkMode: ["selector", '[data-theme="dark"]'],
   content: [
     "../shared/src/**/*.{ts,tsx}",
-    "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
+    "./src/**/*.{ts,tsx}",
   ],
   theme: {
     extend: {
