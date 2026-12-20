@@ -16,7 +16,7 @@ test of the same number.
 | FR-9 Moderation | Done | `test_catalog` | Every lot is reviewed during the pilot; $1000 raises its priority |
 | FR-10 Negotiation | Done | `test_trading` | |
 | FR-11 Messaging | Done | `test_trust` | |
-| FR-12 Reservation | Done | `test_trading` | |
+| FR-12 Reservation | Done | `test_trading`, `test_cancel` | Cancelling is an addition, see choice 9 |
 | FR-13 Payment | Partly deferred | `test_trading` | Deposit notes and receipts work. No KHQR code is produced without an approved provider |
 | FR-14 Handover | Done | `test_trading` | |
 | FR-15 Feedback | Done | `test_trading` | |
@@ -36,17 +36,21 @@ The NFRs are in [deployment gates](deployment.md).
 6. Administrators are created only on the server with `manage.py`.
 7. A new restricted term sends matching published lots back to review at once.
 8. The five tables have a few extra columns, marked `+` in `backend/app/models/__init__.py`.
+9. Either party can cancel a reserved trade, with a reason, until one of them confirms collection. After a confirmation
+   or a report, only staff can, from the report. There is no automatic deadline.
+10. After a cancellation by a party, the lot goes back on sale if its period still runs and no restricted term matches.
+    After one by staff, it returns to review. The chat stays open so that the parties can settle a deposit.
 
 ## Additions to the API
 
-Species filter; one lot; own lots; withdraw; decline; unblock; close a report; moderator access; remove a term; audit
+Species filter; one lot; own lots; withdraw; decline; cancel a trade; unblock; close a report; moderator access; remove a term; audit
 log; account search. They are marked + in [API.md](API.md).
 
 ## Decisions needed
 
 | Question | Today |
 |---|---|
-| Who may cancel a reserved trade that stalls, and after how long? | Nobody can. The lot stays reserved |
+| Is the cancelling rule right, and should a stalled trade end by itself? | Choice 9. Nothing ends by itself |
 | Which text message and KHQR providers? | None |
 | Who owns the species policy? | Nobody named |
 | Which district and commune list? | Free text |
@@ -54,4 +58,4 @@ log; account search. They are marked + in [API.md](API.md).
 
 ## Suggested next phase
 
-Cancelling stalled trades, the text message provider, district and commune lists, then KHQR.
+The text message provider, district and commune lists, then KHQR.

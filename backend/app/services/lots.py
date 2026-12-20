@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Account, Listing, Offer, now
 from app.services.events import record
+from app.services.policy import free_text, rule_terms, screen
 from app.services.pricing import both
 
 # Publishing and adding a restricted term must not overlap, or a lot could slip past a new rule.
@@ -40,6 +41,26 @@ async def close_open_offers(
         offer.status = "closed"
         record(db, actor, offer.id, "closed", state="closed", reason=reason)
     return [o.buyer for o in rows]
+
+
+async def release(db: AsyncSession, offer: Offer, lot: Listing, actor: str, review: bool = False, **body) -> None:
+    """Cancel a reservation. The caller holds the policy lock, then the listing, then the offer.
+
+    The lot goes back on sale only while its period lasts and its text still passes the current terms.
+    """
+    offer.status = "closed"
+    record(db, actor, offer.id, "cancelled", state="closed", **body)
+    restricted, _ = screen(free_text(lot.data, lot.district, lot.commune), await rule_terms(db))
+    if restricted or review:
+        lot.status, lot.certified = "pending", False
+        lot.data = lot.data | {"flags": [*lot.data.get("flags", []), *(f"restricted:{t}" for t in restricted)]}
+        record(db, actor, lot.id, "requeued", state="pending", reason="trade_cancelled")
+    elif lot.expires_at <= now():
+        lot.status = "expired"
+        record(db, None, lot.id, "expired", state="expired")
+    else:
+        lot.status = "available"
+        record(db, actor, lot.id, "relisted", state="available", reason="trade_cancelled")
 
 
 def is_public(lot: Listing, at: datetime | None = None) -> bool:

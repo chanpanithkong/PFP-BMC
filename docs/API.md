@@ -49,6 +49,7 @@ Routes marked + are additions to the SRS. See [traceability](TRACEABILITY.md).
 | `POST /api/offers/{id}/intent` | Buyer | Note a planned deposit. Never reports a payment |
 | `POST /api/offers/{id}/receipt` | Buyer | Attach a receipt image |
 | `POST /api/offers/{id}/confirm` | Participant | Confirm collection. The second one sells the lot |
+| `POST /api/offers/{id}/cancel` + | Participant | End a reserved trade before any confirmation. Needs `reason` |
 | `POST /api/offers/{id}/review` | Participant | One rating, 1 to 5 |
 
 ## Staff
@@ -61,6 +62,7 @@ Routes marked + are additions to the SRS. See [traceability](TRACEABILITY.md).
 | `POST /api/staff/seller/{id}/approve`, `reject` | Staff | Decide on a farm profile |
 | `POST /api/staff/listing/{id}/approve`, `reject` | Staff | Decide on a lot. `certificate_reviewed` adds the badge |
 | `POST /api/staff/report/{id}/resolve` + | Staff | Close a report and resume a paused trade |
+| `POST /api/staff/report/{id}/cancel` + | Staff | End the paused trade and close its reports. Needs `reason` |
 | `POST /api/staff/account/{id}/promote`, `demote` + | Administrator | Moderator access |
 | `POST /api/rules`, `POST /api/staff/rule/{id}/remove` + | Administrator | Restricted terms |
 

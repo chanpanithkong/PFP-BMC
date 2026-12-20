@@ -12,7 +12,7 @@ from app.core.redis import hit
 from app.models import Account, Event, Listing, Offer
 from app.services.blocks import blocked_by, disputed, either_blocks
 from app.services.events import enqueue, notify, record
-from app.services.lots import close_open_offers, is_public, lock_lot, lot_out
+from app.services.lots import close_open_offers, is_public, lock_lot, lock_policy, lot_out, release
 from app.services.media import receive
 from app.services.pricing import both, check_amount
 
@@ -27,6 +27,10 @@ class AmountIn(BaseModel):
 
 class MessageIn(BaseModel):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+class CancelIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
 
 
 class ReviewIn(BaseModel):
@@ -200,7 +204,8 @@ async def decline(offer_id: str, me: Actor, db: DB):
 @router.post("/offers/{offer_id}/message")
 async def message(offer_id: str, body: MessageIn, me: Actor, db: DB):
     offer, lot = await _lock(db, offer_id, me)
-    if offer.status == "closed":
+    # A cancelled trade keeps its chat: the parties may still have to return a deposit.
+    if offer.status == "closed" and not await _happened(db, offer, "cancelled"):
         raise HTTPException(409, "This offer is closed")
     if await either_blocks(db, offer.buyer, lot.owner):
         raise HTTPException(403, "Messages are blocked between these accounts")
@@ -247,6 +252,10 @@ async def receipt(offer_id: str, file: UploadFile, me: Actor, db: DB):
     return await _one(db, offer.id, me)
 
 
+async def _happened(db: DB, offer: Offer, kind: str) -> bool:
+    return await db.scalar(select(Event.id).where(Event.target == offer.id, Event.kind == kind).limit(1)) is not None
+
+
 async def _already(db: DB, offer: Offer, me: Account, kind: str) -> bool:
     query = select(Event.id).where(Event.target == offer.id, Event.kind == kind, Event.actor == me.id)
     return await db.scalar(query.limit(1)) is not None
@@ -261,12 +270,29 @@ async def confirm(offer_id: str, me: Actor, db: DB):
         raise HTTPException(409, "This trade is paused while staff review a report")
     if await _already(db, offer, me, "confirm"):
         raise HTTPException(409, "You already confirmed this trade")
-    second = await db.scalar(select(Event.id).where(Event.target == offer.id, Event.kind == "confirm").limit(1))
+    second = await _happened(db, offer, "confirm")
     if second:
         offer.status = lot.status = "sold"
     record(db, me.id, offer.id, "confirm", state=offer.status)
     if second:
         record(db, me.id, lot.id, "sold", state="sold")
+    await db.commit()
+    await notify(db, "trade", offer.buyer, lot.owner)
+    return await _one(db, offer.id, me)
+
+
+@router.post("/offers/{offer_id}/cancel")
+async def cancel(offer_id: str, body: CancelIn, me: Actor, db: DB):
+    """Either party may end a reservation until someone confirms collection. After that only staff can."""
+    await lock_policy(db, exclusive=False)
+    offer, lot = await _lock(db, offer_id, me)
+    _reserved(offer)
+    if await disputed(db, offer.id, lot.id):
+        raise HTTPException(409, "This trade is paused while staff review a report")
+    if await _happened(db, offer, "confirm"):
+        raise HTTPException(409, "Collection is already confirmed by one side. Report a problem so that staff can decide.")
+    # `note` is for the two participants. The audit log shows `reason` only.
+    await release(db, offer, lot, me.id, note=body.reason)
     await db.commit()
     await notify(db, "trade", offer.buyer, lot.owner)
     return await _one(db, offer.id, me)

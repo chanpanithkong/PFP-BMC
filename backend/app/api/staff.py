@@ -14,7 +14,7 @@ from app.core.redis import hit
 from app.models import Account, Event, Listing, Media, Offer, now
 from app.services.blocks import open_reports
 from app.services.events import notify, record
-from app.services.lots import close_open_offers, lock_lot, lock_policy, lot_out
+from app.services.lots import close_open_offers, lock_lot, lock_policy, lot_out, release
 from app.services.policy import RESTRICTED, active_rules, free_text, normalise, rule_terms, screen
 
 router = APIRouter(tags=["staff"])
@@ -22,7 +22,7 @@ router = APIRouter(tags=["staff"])
 # Staff see state changes only. Messages, amounts and receipts stay with the participants.
 AUDIT_KINDS = (
     "registered", "profile", "approved", "rejected", "role", "submitted", "requeued", "reserved", "sold", "expired",
-    "withdrawn", "offer", "counter", "accepted", "confirm", "closed", "report", "report_resolved", "rule", "rule_removed",
+    "withdrawn", "offer", "counter", "accepted", "confirm", "closed", "cancelled", "relisted", "report", "report_resolved", "rule", "rule_removed",
 )  # fmt: skip
 
 
@@ -163,6 +163,7 @@ async def decide(kind: str, target_id: str, action: str, me: Staff, db: DB, body
         ("listing", "approve"): _approve_lot,
         ("listing", "reject"): _reject_lot,
         ("report", "resolve"): _resolve_report,
+        ("report", "cancel"): _cancel_trade,
         ("account", "promote"): _set_role,
         ("account", "demote"): _set_role,
         ("rule", "remove"): _remove_rule,
@@ -255,6 +256,32 @@ async def _resolve_report(db: DB, me: Account, target_id: str, action: str, body
     if buyer:
         await notify(db, "trade", buyer, lot.owner)
     return {"id": report.id, "status": "resolved"}
+
+
+async def _cancel_trade(db: DB, me: Account, target_id: str, action: str, body: DecisionIn) -> dict:
+    """End a disputed reservation, close its reports and send the lot back to review."""
+    if len(body.reason) < 3:
+        raise HTTPException(422, "Give a reason. Both parties see it.")
+    await lock_policy(db, exclusive=False)
+    report = await db.scalar(open_reports().where(Event.id == target_id))
+    if not report or not report.body.get("dispute"):
+        raise HTTPException(409, "This report does not pause a trade")
+    lot = await _lock_lot(db, me, report.target)
+    offer = await db.scalar(
+        select(Offer).where(Offer.id == report.body["dispute"]).with_for_update().execution_options(populate_existing=True)
+    )
+    if offer.buyer == me.id:
+        raise HTTPException(403, "You cannot decide on your own account or lots")
+    # Read again under the listing lock: another moderator may have closed the report meanwhile.
+    reports = (await db.scalars(open_reports().where(Event.target == lot.id, Event.body["dispute"].astext == offer.id))).all()
+    if offer.status != "reserved" or target_id not in {r.id for r in reports}:
+        raise HTTPException(409, "This report is not open")
+    await release(db, offer, lot, me.id, review=True, note=body.reason, by="staff")
+    for r in reports:
+        record(db, me.id, lot.id, "report_resolved", report=r.id, reason=body.reason)
+    await db.commit()
+    await notify(db, "trade", offer.buyer, lot.owner)
+    return {"id": target_id, "status": "cancelled"}
 
 
 async def _set_role(db: DB, me: Account, target_id: str, action: str, body: DecisionIn) -> dict:

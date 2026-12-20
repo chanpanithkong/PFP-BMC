@@ -36,7 +36,7 @@ function EventRow({ event: e, thread }: { event: ThreadEvent; thread: Thread }) 
       </li>
     );
   }
-  const who = tr(e.system ? "System" : e.mine ? "You" : "The other party");
+  const who = tr(e.body.by === "staff" ? "Staff" : e.system ? "System" : e.mine ? "You" : "The other party");
   const text: Record<string, string> = {
     offer: tr("{who} offered {amount}", { who, amount: native(e.body.amount, currency) }),
     counter: tr("{who} proposed {amount}", { who, amount: native(e.body.amount, currency) }),
@@ -44,12 +44,14 @@ function EventRow({ event: e, thread }: { event: ThreadEvent; thread: Thread }) 
     closed: tr(e.body.reason === "declined" ? "{who} declined the offer" : e.body.reason === "lot_reserved" ? "Closed: another buyer reserved this lot" : "Closed: this lot is no longer available", { who }),
     intent: tr("{who} recorded a deposit intent of {amount}. No payment is confirmed.", { who, amount: native(e.body.amount, currency) }),
     receipt: tr("{who} added a deposit receipt. Check your own account before you trust it.", { who }),
+    cancelled: tr("{who} cancelled the trade", { who }),
     confirm: tr("{who} confirmed collection", { who }),
     review: tr("{who} rated this trade {rating} of 5", { who, rating: Number(e.body.rating) }),
   };
   return (
     <li className="mx-auto max-w-md text-center text-xs text-muted-foreground khmer-safe">
       <p>{text[e.kind] ?? e.kind}</p>
+      {e.kind === "cancelled" && e.body.note && <p className="mt-0.5 break-words text-foreground">“{e.body.note}”</p>}
       {e.kind === "review" && e.body.text && <p className="mt-0.5 text-foreground">“{e.body.text}”</p>}
       {e.kind === "receipt" && <Media id={String(e.body.media)} alt={tr("Deposit receipt")} className="mx-auto my-2 max-h-60 min-h-16 rounded-lg border border-border" />}
       {time}
@@ -60,7 +62,7 @@ function EventRow({ event: e, thread }: { event: ThreadEvent; thread: Thread }) 
 function Actions({ thread: t, apply }: { thread: Thread; apply: (t: Thread) => void }) {
   const { tr } = useSession();
   const { busy, error, run } = useAction();
-  const [dialog, setDialog] = useState<"counter" | "deposit" | "confirm" | "review" | null>(null);
+  const [dialog, setDialog] = useState<"counter" | "deposit" | "confirm" | "review" | "cancel" | null>(null);
   const [amount, setAmount] = useState("");
   const [checked, setChecked] = useState(false);
   const [rating, setRating] = useState(0);
@@ -74,9 +76,11 @@ function Actions({ thread: t, apply }: { thread: Thread; apply: (t: Thread) => v
   const open = (d: typeof dialog) => {
     setAmount("");
     setChecked(false);
+    setNote("");
     setDialog(d);
   };
   const confirmed = t.events.some((e) => e.kind === "confirm" && e.mine);
+  const collected = t.events.some((e) => e.kind === "confirm");
   const rated = t.events.some((e) => e.kind === "review" && e.mine);
   const amountField = (label: string) => (
     <Field label={`${tr(label)} (${t.listing.currency})`}>
@@ -102,7 +106,9 @@ function Actions({ thread: t, apply }: { thread: Thread; apply: (t: Thread) => v
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy || confirmed || t.disputed} onClick={() => open("confirm")}>{tr(confirmed ? "You confirmed. Waiting for the other party." : "Confirm collection")}</Button>
             {t.i_am === "buyer" && <Button variant="outline" disabled={busy} onClick={() => open("deposit")}>{tr("Record a deposit")}</Button>}
+            {!collected && !t.disputed && <Button variant="ghost" disabled={busy} onClick={() => open("cancel")}>{tr("Cancel the trade")}</Button>}
           </div>
+          {collected && !t.disputed && <p className="text-xs text-muted-foreground khmer-safe">{tr("If the other party does not answer, report a problem. Staff can cancel the trade.")}</p>}
         </>
       )}
       {t.status === "sold" && !rated && <Button variant="outline" disabled={busy} onClick={() => open("review")}><Star className="size-4" /> {tr("Rate this trade")}</Button>}
@@ -155,6 +161,15 @@ function Actions({ thread: t, apply }: { thread: Thread; apply: (t: Thread) => v
         </div>
       </Modal>
 
+      <Modal open={dialog === "cancel"} onClose={() => setDialog(null)} title="Cancel the trade" maxWidth="max-w-md">
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); act("cancel", { reason: note }); }}>
+          <ErrorNote error={error} />
+          <Notice tone="warning">{tr("The reservation ends and the lot can go back on sale. Settle any deposit with the other party: this site holds no money.")}</Notice>
+          <Field label="Reason (the other party sees it)"><textarea required autoFocus minLength={3} maxLength={500} rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+          <Button type="submit" variant="danger" disabled={busy}>{tr("Cancel the trade")}</Button>
+        </form>
+      </Modal>
+
       <Modal open={dialog === "review"} onClose={() => setDialog(null)} title="Rate this trade" maxWidth="max-w-md">
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); act("review", { rating, text: note }); }}>
           <ErrorNote error={error} />
@@ -205,7 +220,7 @@ function Conversation({ thread: t, apply, reload, back }: { thread: Thread; appl
       </ol>
       <div className="space-y-3 border-t border-border p-4">
         <ErrorNote error={chat.error ?? other.error} />
-        {t.status !== "closed" && !t.blocked && (
+        {(t.status !== "closed" || t.events.some((e) => e.kind === "cancelled")) && !t.blocked && (
           <form className="flex gap-2" onSubmit={(e) => {
             e.preventDefault();
             void chat.run(async () => {

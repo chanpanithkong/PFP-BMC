@@ -37,6 +37,8 @@ lots add USD values only.
 | Listing | pending → available → reserved → sold; also rejected, expired |
 | Offer | open → reserved → sold; also closed |
 
+Cancelling a reservation closes the offer and returns the listing to available, pending or expired.
+
 ## Rules that hold under load
 
 - **One winner.** Acceptance locks the policy, then the listing, then its offers, always in that order. A partial unique
