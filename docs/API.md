@@ -27,6 +27,7 @@ Routes marked + are additions to the SRS. See [traceability](TRACEABILITY.md).
 | Route | Who | Purpose |
 |---|---|---|
 | `GET /api/places` | Anyone | 25 provinces, species, rate |
+| `GET /api/places/{province}` | Anyone | Districts of a province with their communes, in English and Khmer |
 | `GET /api/listings` | Anyone | Search: `q`, `species` +, `province`, `district`, `commune`, `low`, `high`, `verified`, `certified`, `offset` |
 | `GET /api/listings/{id}` + | Anyone for public lots | One lot |
 | `GET /api/listings/mine` + | Seller | Own lots in every state |
@@ -36,7 +37,8 @@ Routes marked + are additions to the SRS. See [traceability](TRACEABILITY.md).
 | `POST /api/upload` | Buyer, seller | Photo, video or certificate. Returns 202 |
 | `GET /api/media/{id}` | Depends on the file | 202 while processing, 422 if refused |
 
-`low` and `high` compare the whole lot in USD. `district` and `commune` match from the start of the name.
+`low` and `high` compare the whole lot in USD. `district` and `commune` match the whole name.
+With a `province`, Khmer names work too. A new lot needs a district and commune from the list.
 
 ## Trades
 

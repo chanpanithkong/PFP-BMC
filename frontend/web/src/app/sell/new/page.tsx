@@ -87,15 +87,13 @@ function Wizard() {
 
   const next = (e: React.FormEvent) => {
     e.preventDefault();
+    window.scrollTo({ top: 0 }); // the next step or the error is at the top
     if (step === 0 && !d.species) return setError("Choose a species");
     if (step === 1 && !d.province) return setError("Choose a province");
     if (step === 1 && !d.district) return setError("Choose a district");
     if (step === 1 && !d.commune) return setError("Choose a commune");
     setError(null);
-    if (step < 3) {
-      window.scrollTo({ top: 0 });
-      return setStep(step + 1);
-    }
+    if (step < 3) return setStep(step + 1);
     void run(async () => {
       await post("/listings", { ...d, age: Number(d.age), quantity: Number(d.quantity) });
       router.push("/sell");

@@ -10,7 +10,7 @@ test of the same number.
 | FR-3 Catalog | Done | `test_catalog` | The term list is an example until experts approve it |
 | FR-4 Listing wizard | Done | `test_catalog` | |
 | FR-5 Media | Done | `test_media` | Videos are cut to 60 seconds and lose sound |
-| FR-6 Location | Done | `test_catalog` | District and commune are free text: no master data yet |
+| FR-6 Location | Done | `test_catalog` | 25 provinces, 210 districts and 1,652 communes from Pumi (MIT). To confirm: the product owner approves this list |
 | FR-7 Discovery | Done | `test_catalog` | |
 | FR-8 Pricing | Done | `test_catalog` | The rate is a setting, not a live feed |
 | FR-9 Moderation | Done | `test_catalog` | Every lot is reviewed during the pilot; $1000 raises its priority |
@@ -56,9 +56,9 @@ cancel reserved trades (staff); moderator access; remove a term; audit log; acco
 | May a party cancel without staff? Should a stalled trade end by itself, and after how many days? | Choice 9. Nothing ends by itself |
 | Which text message and KHQR providers? | None |
 | Who owns the species policy? | Nobody named |
-| Which district and commune list? | Free text |
+| Which district and commune list? | Pumi, a community project, not a government release. `ops/import_places.py` updates it |
 | How fast does an NFR-01 reader search? | About one search a second. No pause at all misses the target on a laptop |
 
 ## Suggested next phase
 
-The text message provider, district and commune lists, then KHQR.
+The text message provider, then KHQR.
