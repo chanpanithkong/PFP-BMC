@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Bundle
 
@@ -16,6 +16,7 @@ from app.models import Account, Listing, Media, Offer, now
 from app.services.blocks import blocked_by
 from app.services.events import notify, record
 from app.services.lots import close_open_offers, is_public, lock_lot, lot_out
+from app.services.places import districts, resolve
 from app.services.policy import PROVINCES, SPECIES, free_text, normalise, rule_terms, screen
 from app.services.pricing import both, check_amount, to_usd
 
@@ -68,6 +69,16 @@ class ListingIn(BaseModel):
             raise ValueError("Unknown province")
         return v
 
+    @model_validator(mode="after")
+    def known_place(self):
+        district, commune = resolve(self.province, self.district, self.commune)
+        if not district:
+            raise ValueError("Choose a district of this province")
+        if not commune:
+            raise ValueError("Choose a commune of this district")
+        self.district, self.commune = district[0], commune[0]
+        return self
+
 
 class ReportIn(BaseModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
@@ -82,9 +93,14 @@ async def places():
     return {"provinces": rows(PROVINCES), "species": rows(SPECIES), "khr_per_usd": str(s.KHR_PER_USD), "demo": s.DEMO}
 
 
-def _prefix(value: str) -> str:
-    escaped = value.strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"{escaped}%"
+@router.get("/places/{province}")
+async def places_in(province: str, response: Response):
+    """Districts of one province with their communes."""
+    rows = districts(province)
+    if rows is None:
+        raise HTTPException(404, "Unknown province")
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return {"districts": rows}
 
 
 @router.get("/listings", dependencies=[Depends(limit_ip("search", 240, 60))])
@@ -113,10 +129,11 @@ async def search(
         query = query.where(Listing.species == species)
     if province:
         query = query.where(Listing.province == province)
+    d, c = resolve(province, district, commune)  # accepts Khmer names when the province is given
     if district.strip():
-        query = query.where(func.lower(Listing.district).like(_prefix(district), escape="\\"))
+        query = query.where(func.lower(Listing.district) == (d[0] if d else district.strip()).lower())
     if commune.strip():
-        query = query.where(func.lower(Listing.commune).like(_prefix(commune), escape="\\"))
+        query = query.where(func.lower(Listing.commune) == (c[0] if c else commune.strip()).lower())
     if low is not None:
         query = query.where(Listing.usd >= low)
     if high is not None:
@@ -184,11 +201,12 @@ async def create(body: ListingIn, me: Trader, db: DB):
     total = price * body.quantity
     usd = to_usd(total, body.currency, s.KHR_PER_USD)
 
-    restricted, review = screen(free_text(body.model_dump(), body.district, body.commune), await rule_terms(db))
+    restricted, review = screen(free_text(body.model_dump(), body.province, body.district, body.commune), await rule_terms(db))
     flags = [f"restricted:{t}" for t in restricted] + [f"review:{t}" for t in review]
     if usd >= s.REVIEW_THRESHOLD_USD:
         flags.append("high_value")
 
+    district, commune = resolve(body.province, body.district, body.commune)
     data = body.model_dump(exclude={"species", "province", "district", "commune"}) | {
         "price": str(price),
         "kg": str(body.kg),
@@ -204,7 +222,7 @@ async def create(body: ListingIn, me: Trader, db: DB):
         status="pending",
         search=normalise(
             " ".join(
-                [body.title, body.breed, *SPECIES[body.species], *PROVINCES[body.province], body.district, body.commune, body.notes]
+                [body.title, body.breed, *SPECIES[body.species], *PROVINCES[body.province], *district[:2], *commune, body.notes]
             )
         ),
         data=data,

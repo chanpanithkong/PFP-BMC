@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Ban, Flag, MapPin, UserRound } from "lucide-react";
 import { api, type Lot, post, type Thread } from "@pfe/shared/api";
-import { Empty, ErrorNote, Field, LotPhoto, Media, Notice, Price, Spinner, TrustBadges, useAction, useLoad } from "@pfe/shared/bits";
+import { Empty, ErrorNote, Field, LotPhoto, Media, Notice, Price, Spinner, TrustBadges, useAction, useLoad, useLotPlace } from "@pfe/shared/bits";
 import { useSession } from "@pfe/shared/session";
 import { Badge, Button, Card, Input, Modal, statusTone } from "@pfe/shared/ui";
 
@@ -50,7 +50,8 @@ function OfferBox({ lot }: { lot: Lot }) {
 
 export default function LotPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { tr, placeName, speciesName, user, loading } = useSession();
+  const { tr, speciesName, user, loading } = useSession();
+  const lotPlace = useLotPlace();
   // Wait for the session: participants may open a lot that is no longer public.
   const load = useCallback(() => (loading ? new Promise<Lot>(() => undefined) : api<Lot>(`/listings/${id}`)), [id, loading]);
   const { data: lot, error, reload } = useLoad(load);
@@ -96,7 +97,7 @@ export default function LotPage({ params }: { params: Promise<{ id: string }> })
             </div>
             <h1 className="text-2xl font-semibold tracking-tight text-foreground khmer-safe">{lot.title}</h1>
             <p className="mt-1.5 flex items-start gap-1.5 text-sm text-muted-foreground khmer-safe">
-              <MapPin className="mt-1 size-4 shrink-0" aria-hidden /> {lot.commune}, {lot.district}, {placeName(lot.province)}
+              <MapPin className="mt-1 size-4 shrink-0" aria-hidden /> {lotPlace(lot)}
             </p>
           </div>
           <Card className="p-5">

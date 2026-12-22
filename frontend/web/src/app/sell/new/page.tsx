@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, Upload, X } from "lucide-react";
 import { ApiError, formatKHR, formatUSD, loadMedia, post } from "@pfe/shared/api";
-import { ErrorNote, Field, Media, Notice, Spinner, useAction } from "@pfe/shared/bits";
+import { ErrorNote, Field, Media, Notice, PlaceFields, Spinner, useAction, useDistricts } from "@pfe/shared/bits";
 import { useSession } from "@pfe/shared/session";
 import { Button, Card, cn, Input, PageHeader, Select } from "@pfe/shared/ui";
 import { SignInPrompt } from "@/components/shell";
@@ -74,7 +74,7 @@ function Wizard() {
   const [d, setD] = useState<Draft>(BLANK);
   const { busy, error, setError, run } = useAction();
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setD((x) => ({ ...x, [key]: value }));
-  const text = (key: "title" | "breed" | "age" | "kg" | "quantity" | "vaccine" | "lineage" | "price" | "district" | "commune") => ({
+  const text = (key: "title" | "breed" | "age" | "kg" | "quantity" | "vaccine" | "lineage" | "price") => ({
     value: d[key],
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(key, e.target.value),
   });
@@ -89,6 +89,8 @@ function Wizard() {
     e.preventDefault();
     if (step === 0 && !d.species) return setError("Choose a species");
     if (step === 1 && !d.province) return setError("Choose a province");
+    if (step === 1 && !d.district) return setError("Choose a district");
+    if (step === 1 && !d.commune) return setError("Choose a commune");
     setError(null);
     if (step < 3) {
       window.scrollTo({ top: 0 });
@@ -100,6 +102,8 @@ function Wizard() {
     });
   };
 
+  const district = useDistricts(d.province).rows.find((x) => x.en === d.district);
+  const commune = district?.communes.find((x) => x.en === d.commune);
   const summary: [string, string][] = [
     ["Title", d.title],
     ["Species", speciesName(d.species)],
@@ -107,7 +111,7 @@ function Wizard() {
     ["Quantity", d.quantity],
     ["Age", tr("{n} months", { n: d.age })],
     ["Average weight", `${d.kg} kg`],
-    ["Place", [d.commune, d.district, placeName(d.province)].join(", ")],
+    ["Place", [commune?.[lang] ?? d.commune, district?.[lang] ?? d.district, placeName(d.province)].join(", ")],
     ["Whole lot price", `${formatUSD(usd)} / ${formatKHR(khr)}`],
     ["Price type", tr(d.negotiable ? "Offers welcome" : "Fixed price")],
   ];
@@ -172,14 +176,13 @@ function Wizard() {
               <input type="checkbox" checked={d.negotiable} onChange={(e) => set("negotiable", e.target.checked)} /> {tr("Accept offers below or above this price")}
             </label>
             <Field label="Province">
-              <Select searchable value={d.province} onChange={(e) => set("province", e.target.value)}>
+              <Select searchable value={d.province} onChange={(e) => setD((x) => ({ ...x, province: e.target.value, district: "", commune: "" }))}>
                 <option value="">{tr("Choose a province")}</option>
                 {places?.provinces.map((p) => <option key={p.code} value={p.code}>{p[lang]}</option>)}
               </Select>
             </Field>
             <div className="grid gap-5 sm:grid-cols-2">
-              <Field label="District"><Input required maxLength={80} {...text("district")} /></Field>
-              <Field label="Commune"><Input required maxLength={80} {...text("commune")} /></Field>
+              <PlaceFields province={d.province} district={d.district} commune={d.commune} onChange={(district, commune) => setD((x) => ({ ...x, district, commune }))} />
             </div>
             <fieldset className="space-y-2">
               <legend className="mb-1 text-sm font-medium khmer-safe">{tr("How can buyers reach you?")}</legend>

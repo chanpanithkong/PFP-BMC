@@ -7,8 +7,9 @@ from sqlalchemy import update
 
 from app.core.database import SessionLocal
 from app.models import Listing, now
-from app.services.policy import SPECIES, screen
+from app.services.policy import PROVINCES, SPECIES, free_text, screen
 from app.worker import expire_listings
+from tests.conftest import LOT
 
 
 async def test_at3_species_and_breed_screening(world):
@@ -85,7 +86,7 @@ async def test_at6_location_filters_narrow(world):
     assert await ids(province="battambang") == {a["id"], b["id"], c["id"]}
     assert await ids(province="siem-reap") == {d["id"]}
     assert await ids(province="battambang", district="banan") == {a["id"], b["id"]}
-    assert await ids(province="battambang", district="Banan", commune="phnum") == {b["id"]}
+    assert await ids(province="battambang", district="Banan", commune="phnum sampov") == {b["id"]}
     assert await ids(district="%") == set()
 
 
@@ -208,3 +209,47 @@ async def test_seller_withdraws_a_lot(world):
     assert (await seller.post(f"/listings/{lot['id']}/withdraw"))["status"] == "expired"
     assert await world.search() == []
     await seller.post(f"/listings/{lot['id']}/withdraw", None, 409)
+
+
+async def test_at6_every_province_has_districts_and_communes(world):
+    total = [0, 0]
+    provinces = (await world.c.get("/api/places")).json()["provinces"]
+    for p in provinces:
+        rows = (await world.c.get(f"/api/places/{p['code']}")).json()["districts"]
+        assert rows and all(d["en"] and d["km"] and d["communes"] for d in rows)
+        total[0] += len(rows)
+        total[1] += sum(len(d["communes"]) for d in rows)
+    assert len(provinces) == 25 and total == [210, 1652]
+    assert (await world.c.get("/api/places/atlantis")).status_code == 404
+    # A province paired with the wrong districts would pass the counts above.
+    capitals = {"battambang": "Battambang", "siem-reap": "Siem Reap", "phnom-penh": "Chamkar Mon", "kep": "Kep", "takeo": "Bati"}
+    for code, name in capitals.items():
+        rows = (await world.c.get(f"/api/places/{code}")).json()["districts"]
+        assert name in [d["en"] for d in rows], (code, [d["en"] for d in rows])
+
+
+@pytest.mark.parametrize(
+    "place", [{"district": "Puok"}, {"commune": "Puok"}, {"province": "takeo"}, {"district": "Nowhere"}, {"commune": "Nowhere"}]
+)
+async def test_at6_a_lot_needs_a_real_place(world, place):
+    await (await world.seller()).post("/listings", LOT | place, 422)
+
+
+async def test_at6_khmer_place_names_work_like_english_ones(world):
+    seller = await world.seller()
+    lot = await world.lot(seller, district="បាណន់", commune="ភ្នំសំពៅ")
+    assert (lot["district"], lot["commune"], lot["district_km"], lot["commune_km"]) == ("Banan", "Phnum Sampov", "បាណន់", "ភ្នំសំពៅ")
+    for filters in ({"district": "បាណន់"}, {"district": "BANAN", "commune": "ភ្នំសំពៅ"}, {"q": "បាណន់"}, {"q": "sampov"}):
+        assert [x["id"] for x in await world.search(province="battambang", **filters)] == [lot["id"]], filters
+    # A filter means the whole name: Svay must not also find Svay Chek.
+    assert await world.search(province="battambang", district="Ban") == []
+
+
+async def test_at6_official_place_names_are_never_screened(world):
+    seller, admin = await world.seller(), await world.staff()
+    await admin.post("/rules", {"text": "damrei"}, 201)
+    # "Elephant Pavilion" is a real commune, and the wildlife list holds the Khmer word for elephant.
+    lot = await world.lot(seller, province="kampong-thom", district="Kampong Svay", commune="ដំរីស្លាប់")
+    assert lot["commune"] == "Damrei Slab"
+    assert free_text({}, "kampong-thom", "Kampong Svay", "Damrei Slab") == [""] * 5
+    assert screen(free_text({}, "kampong-thom", "elephant farm", "Damrei Slab"))[0]  # typed before the list existed

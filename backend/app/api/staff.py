@@ -244,7 +244,7 @@ async def _approve_lot(db: DB, me: Account, target_id: str, action: str, body: D
     owner = await db.get(Account, lot.owner)
     if owner.status != "approved":
         raise HTTPException(409, "Approve the seller before publishing their lots")
-    restricted, _ = screen(free_text(lot.data, lot.district, lot.commune), await rule_terms(db))
+    restricted, _ = screen(free_text(lot.data, lot.province, lot.district, lot.commune), await rule_terms(db))
     if restricted:
         raise HTTPException(409, "A restricted term prevents publication")
     files = [lot.data[k] for k in ("photo", "video", "certificate") if lot.data.get(k)]
@@ -362,7 +362,7 @@ async def add_rule(body: RuleIn, me: Admin, db: DB):
     owners, buyers = [], []
     published = (await db.scalars(select(Listing).where(Listing.status == "available").order_by(Listing.id))).all()
     for candidate in published:
-        if not screen(free_text(candidate.data, candidate.district, candidate.commune), [body.text])[0]:
+        if not screen(free_text(candidate.data, candidate.province, candidate.district, candidate.commune), [body.text])[0]:
             continue
         lot = await lock_lot(db, candidate.id)
         if lot.status != "available":  # reserved or removed while we scanned

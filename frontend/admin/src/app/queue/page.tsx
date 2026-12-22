@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { api, formatTime, type Lot, post } from "@pfe/shared/api";
-import { Empty, ErrorNote, Field, LotPhoto, Media, Notice, Price, Spinner, useAction, useLoad } from "@pfe/shared/bits";
+import { Empty, ErrorNote, Field, LotPhoto, Media, Notice, Price, Spinner, useAction, useLoad, useLotPlace } from "@pfe/shared/bits";
 import { useSession } from "@pfe/shared/session";
 import { Badge, Button, Card, cn, Modal, PageHeader } from "@pfe/shared/ui";
 import type { Console } from "@/lib";
@@ -23,7 +23,8 @@ function Flag({ flag }: { flag: string }) {
 }
 
 function LotReview({ lot, choose }: { lot: Lot; choose: (action: Choice["action"]) => void }) {
-  const { tr, lang, placeName, speciesName } = useSession();
+  const { tr, lang, speciesName } = useSession();
+  const lotPlace = useLotPlace();
   const facts: [string, string][] = [
     ["Species", speciesName(lot.species)],
     ["Breed", lot.breed],
@@ -33,7 +34,7 @@ function LotReview({ lot, choose }: { lot: Lot; choose: (action: Choice["action"
     ["Sex", tr(lot.sex)],
     ["Vaccination", lot.vaccine || "-"],
     ["Lineage", lot.lineage || "-"],
-    ["Place", `${lot.commune}, ${lot.district}, ${placeName(lot.province)}`],
+    ["Place", lotPlace(lot)],
   ];
   const restricted = lot.flags?.some((f) => f.startsWith("restricted"));
   return (

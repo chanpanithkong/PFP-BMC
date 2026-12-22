@@ -5,9 +5,9 @@ import {
   AlertTriangle, BadgeCheck, Beef, Bird, Cat, Dog, Egg, Feather, FileCheck2, Fish, Inbox, Loader2, type LucideIcon, Milk,
   Moon, PawPrint, PiggyBank, Sun,
 } from "lucide-react";
-import { ApiError, formatKHR, formatUSD, loadMedia, type Money, post } from "./api";
+import { api, ApiError, formatKHR, formatUSD, loadMedia, type Money, post } from "./api";
 import { useSession } from "./session";
-import { Badge, Button, cn, Input } from "./ui";
+import { Badge, Button, cn, Input, Select } from "./ui";
 
 const SPECIES_ICON: Record<string, LucideIcon> = {
   cattle: Beef, buffalo: Beef, pig: PiggyBank, goat: Milk, chicken: Egg, duck: Feather, quail: Egg, dog: Dog, cat: Cat, bird: Bird,
@@ -334,4 +334,73 @@ export function SignIn({ toE164, onDone, demoRoles }: { toE164: (v: string) => s
       )}
     </form>
   );
+}
+
+interface District {
+  en: string;
+  km: string;
+  communes: { en: string; km: string }[];
+}
+const districtCache = new Map<string, Promise<District[]>>();
+
+export function useDistricts(province: string) {
+  const [state, setState] = useState<{ province: string; rows: District[]; error: string | null }>({ province: "", rows: [], error: null });
+  useEffect(() => {
+    if (!province) return;
+    let live = true;
+    let rows = districtCache.get(province);
+    if (!rows) {
+      rows = api<{ districts: District[] }>(`/places/${encodeURIComponent(province)}`).then((r) => r.districts);
+      districtCache.set(province, rows);
+    }
+    rows.then(
+      (r) => live && setState({ province, rows: r, error: null }),
+      (e) => {
+        districtCache.delete(province);
+        if (live) setState({ province, rows: [], error: message(e) });
+      }
+    );
+    return () => {
+      live = false;
+    };
+  }, [province]);
+  // Never offer the districts of the province that was chosen before.
+  return state.province === province ? state : { rows: [] as District[], error: null };
+}
+
+/** District and commune lists. Each follows the choice above it; the value is the English name. */
+export function PlaceFields({ province, district, commune, onChange, any = false }: {
+  province: string;
+  district: string;
+  commune: string;
+  onChange: (district: string, commune: string) => void;
+  any?: boolean;
+}) {
+  const { tr, lang } = useSession();
+  const { rows, error } = useDistricts(province);
+  const inside = rows.find((d) => d.en.toLowerCase() === district.toLowerCase());
+  return (
+    <>
+      <ErrorNote error={error} />
+      <Field label="District">
+        <Select searchable disabled={!rows.length} value={inside?.en ?? ""} onChange={(e) => onChange(e.target.value, "")}>
+          <option value="">{tr(!province ? "Choose a province first" : any ? "All districts" : "Choose a district")}</option>
+          {rows.map((d) => <option key={d.en} value={d.en}>{d[lang]}</option>)}
+        </Select>
+      </Field>
+      <Field label="Commune">
+        <Select searchable disabled={!inside} value={inside?.communes.find((c) => c.en.toLowerCase() === commune.toLowerCase())?.en ?? ""} onChange={(e) => onChange(district, e.target.value)}>
+          <option value="">{tr(!inside ? "Choose a district first" : any ? "All communes" : "Choose a commune")}</option>
+          {inside?.communes.map((c) => <option key={c.en} value={c.en}>{c[lang]}</option>)}
+        </Select>
+      </Field>
+    </>
+  );
+}
+
+/** Commune, district and province in the reader's language. */
+export function useLotPlace() {
+  const { lang, placeName } = useSession();
+  return (lot: { province: string; district: string; commune: string; district_km: string; commune_km: string }, short = false) =>
+    [...(short ? [] : [lang === "km" ? lot.commune_km : lot.commune]), lang === "km" ? lot.district_km : lot.district, placeName(lot.province)].join(", ");
 }

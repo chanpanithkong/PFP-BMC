@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, MapPin, Search, SlidersHorizontal } from "lucide-react";
 import { api, ApiError, type Lot } from "@pfe/shared/api";
-import { Empty, ErrorNote, Field, LotPhoto, Price, SpeciesIcon, TrustBadges } from "@pfe/shared/bits";
+import { Empty, ErrorNote, Field, LotPhoto, PlaceFields, Price, SpeciesIcon, TrustBadges, useLotPlace } from "@pfe/shared/bits";
 import { useSession } from "@pfe/shared/session";
 import { Button, Card, cn, Input, Select } from "@pfe/shared/ui";
 
@@ -18,7 +18,8 @@ const KEYS = ["q", "species", "province", "district", "commune", "low", "high", 
 type Filters = Record<(typeof KEYS)[number], string>;
 
 function LotCard({ lot }: { lot: Lot }) {
-  const { tr, placeName, speciesName } = useSession();
+  const { tr, speciesName } = useSession();
+  const lotPlace = useLotPlace();
   return (
     <Link href={`/lots/${lot.id}`} className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm transition-colors hover:border-primary/40">
       <LotPhoto lot={lot} className="aspect-[4/3] w-full" />
@@ -27,7 +28,7 @@ function LotCard({ lot }: { lot: Lot }) {
         <h2 className="line-clamp-2 font-semibold text-foreground group-hover:text-primary khmer-safe">{lot.title}</h2>
         <p className="flex items-start gap-1.5 text-sm text-muted-foreground khmer-safe">
           <MapPin className="mt-1 size-3.5 shrink-0" aria-hidden />
-          <span>{lot.district}, {placeName(lot.province)}</span>
+          <span>{lotPlace(lot, true)}</span>
         </p>
         <div className="mt-auto border-t border-border pt-3">
           <Price value={lot.lot_price} />
@@ -128,13 +129,12 @@ function Browse() {
         <aside className={cn("space-y-4 lg:block", !open && "hidden")}>
           <Card className="space-y-4 p-4">
             <Field label="Province">
-              <Select searchable value={filters.province} onChange={(e) => set("province", e.target.value)}>
+              <Select searchable value={filters.province} onChange={(e) => setFilters((f) => ({ ...f, province: e.target.value, district: "", commune: "" }))}>
                 <option value="">{tr("All provinces")}</option>
                 {places?.provinces.map((p) => <option key={p.code} value={p.code}>{p[lang]}</option>)}
               </Select>
             </Field>
-            <Field label="District"><Input maxLength={80} value={filters.district} onChange={(e) => set("district", e.target.value)} /></Field>
-            <Field label="Commune"><Input maxLength={80} value={filters.commune} onChange={(e) => set("commune", e.target.value)} /></Field>
+            <PlaceFields any province={filters.province} district={filters.district} commune={filters.commune} onChange={(district, commune) => setFilters((f) => ({ ...f, district, commune }))} />
             <fieldset>
               <legend className="mb-1.5 text-sm font-medium khmer-safe">{tr("Whole lot price (USD)")}</legend>
               <div className="flex items-center gap-2">

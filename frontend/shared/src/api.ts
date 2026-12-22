@@ -39,6 +39,8 @@ export interface Lot {
   province: string;
   district: string;
   commune: string;
+  district_km: string;
+  commune_km: string;
   photo: string | null;
   video: string | null;
   certified: boolean;
