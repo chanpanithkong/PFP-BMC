@@ -114,8 +114,10 @@ services:
       PGUSER: pfe
       PGDATABASE: pfe
       PGPASSWORD: ${POSTGRES_PASSWORD}
+      COPY: ${BACKUP_COPY_DIR:+yes}
     volumes:
       - backups:/backups
+      - ${BACKUP_COPY_DIR:-backup_copy}:/copy
       - minio_data:/objects:ro
       - ./ops/backup.sh:/backup.sh:ro
     entrypoint: ["sh", "-c", "while true; do sh /backup.sh || echo 'BACKUP FAILED'; sleep 86400; done"]
@@ -127,3 +129,4 @@ volumes:
   redis_data:
   minio_data:
   backups:
+  backup_copy: # stays empty unless BACKUP_COPY_DIR names a folder

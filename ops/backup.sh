@@ -14,3 +14,13 @@ tar -C /objects -czf "$dir.part/objects.tar.gz" .
 mv "$dir.part" "$dir"
 find /backups -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} +
 echo "Backup complete: $stamp"
+# Optional second copy, for a disk or share outside this machine. Old copies there are never deleted.
+if [ -n "${COPY:-}" ]; then
+  if cp -R "$dir" "/copy/$stamp.part" && (cd "$dir" && sha256sum *) | (cd "/copy/$stamp.part" && sha256sum -c - > /dev/null) \
+    && mv "/copy/$stamp.part" "/copy/$stamp"; then
+    echo "Second copy complete: $stamp"
+  else
+    echo "SECOND COPY FAILED: $stamp"
+    exit 1
+  fi
+fi
