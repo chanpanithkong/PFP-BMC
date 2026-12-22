@@ -1,6 +1,14 @@
 import type { Lot } from "@pfe/shared/api";
 
+interface Party {
+  id: string;
+  name: string;
+  phone: string;
+  confirmed: boolean;
+}
+
 export interface Console {
+  reservations: { id: string; since: string; paused: boolean; listing: { id: string; title: string }; buyer: Party; seller: Party }[];
   queue: {
     sellers: { id: string; name: string; contact: string; phone: string; created_at: string }[];
     listings: Lot[];

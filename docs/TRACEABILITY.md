@@ -37,24 +37,27 @@ The NFRs are in [deployment gates](deployment.md).
 7. A new restricted term sends matching published lots back to review at once.
 8. The five tables have a few extra columns, marked `+` in `backend/app/models/__init__.py`.
 9. Either party can cancel a reserved trade, with a reason, until one of them confirms collection. After a confirmation
-   or a report, only staff can, from the report. There is no automatic deadline.
+   or a report, only staff can. There is no automatic deadline. **To confirm:** SRS section 23 says "Staff investigate
+   stalled reservations before any manual correction". That may mean that parties should never cancel by themselves.
 10. After a cancellation by a party, the lot goes back on sale if its period still runs and no restricted term matches.
     After one by staff, it returns to review. The chat stays open so that the parties can settle a deposit.
+11. Staff see every reserved trade, longest waiting first, with both phone numbers so that they can investigate. The
+    chat, the amount and receipts stay private.
 
 ## Additions to the API
 
-Species filter; one lot; own lots; withdraw; decline; cancel a trade; unblock; close a report; moderator access; remove a term; audit
-log; account search. They are marked + in [API.md](API.md).
+Species filter; one lot; own lots; withdraw; decline; cancel a trade; unblock; close a report; list and
+cancel reserved trades (staff); moderator access; remove a term; audit log; account search. They are marked + in [API.md](API.md).
 
 ## Decisions needed
 
 | Question | Today |
 |---|---|
-| Is the cancelling rule right, and should a stalled trade end by itself? | Choice 9. Nothing ends by itself |
+| May a party cancel without staff? Should a stalled trade end by itself, and after how many days? | Choice 9. Nothing ends by itself |
 | Which text message and KHQR providers? | None |
 | Who owns the species policy? | Nobody named |
 | Which district and commune list? | Free text |
-| How fast does an NFR-01 reader search? | Measured at both one-second pauses and no pause |
+| How fast does an NFR-01 reader search? | About one search a second. No pause at all misses the target on a laptop |
 
 ## Suggested next phase
 

@@ -111,7 +111,7 @@ def query(rnd: random.Random) -> str:
     return "/api/listings?" + urlencode(params)
 
 
-async def reader(n: int, stop: float, times: list[float], results: Counter) -> None:
+async def reader(n: int, stop: float, times: list[float], results: Counter, parts: dict) -> None:
     """Searches, pauses, and searches again. Each search uses a new connection, as nginx does in front of the API."""
     rnd = random.Random(n)
     while time.perf_counter() < stop:
@@ -132,20 +132,23 @@ async def reader(n: int, stop: float, times: list[float], results: Counter) -> N
             status = type(e).__name__
         results[status] += 1
         times.append((time.perf_counter() - began) * 1000)
+        parts.setdefault(int((began - stop + SECONDS) // 30), []).append(times[-1])
         await asyncio.sleep(PAUSE * rnd.uniform(0.5, 1.5))
 
 
 async def run() -> None:
     times: list[float] = []
     results: Counter = Counter()
-    await asyncio.gather(*(reader(-n, time.perf_counter() + 3, [], Counter()) for n in range(READERS)))  # warm up
+    await asyncio.gather(*(reader(-n, time.perf_counter() + 3, [], Counter(), {}) for n in range(READERS)))  # warm up
+    parts: dict[int, list[float]] = {}
     stop = time.perf_counter() + SECONDS
-    await asyncio.gather(*(reader(n, stop, times, results) for n in range(READERS)))
+    await asyncio.gather(*(reader(n, stop, times, results, parts) for n in range(READERS)))
     times.sort()
     at = lambda p: round(times[int(len(times) * p)], 1)  # noqa: E731
     print(json.dumps({
         "readers": READERS, "available_lots": LOTS, "seconds": SECONDS, "pause_s": PAUSE, "searches": len(times), "per_second": round(len(times) / SECONDS),
-        "p50_ms": at(0.5), "p95_ms": at(0.95), "p99_ms": at(0.99), "max_ms": round(times[-1], 1), "answers": dict(results),
+        "p50_ms": at(0.5), "p95_ms": at(0.95), "p99_ms": at(0.99), "max_ms": round(times[-1], 1),
+        "p95_ms_every_30_s": [round(sorted(p)[int(len(p) * 0.95)]) for _, p in sorted(parts.items())], "answers": dict(results),
     }, indent=1))  # fmt: skip
     if at(0.95) >= 500 or set(results) != {"200"}:
         sys.exit("NFR-01 target missed")

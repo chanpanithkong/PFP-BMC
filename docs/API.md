@@ -56,13 +56,14 @@ Routes marked + are additions to the SRS. See [traceability](TRACEABILITY.md).
 
 | Route | Who | Purpose |
 |---|---|---|
-| `GET /api/staff` | Staff | Queue, reports, rules and figures |
+| `GET /api/staff` | Staff | Queue, reports, reserved trades, rules and figures |
 | `GET /api/staff/events` + | Staff | Audit log |
 | `GET /api/staff/accounts` + | Administrator | Find accounts |
 | `POST /api/staff/seller/{id}/approve`, `reject` | Staff | Decide on a farm profile |
 | `POST /api/staff/listing/{id}/approve`, `reject` | Staff | Decide on a lot. `certificate_reviewed` adds the badge |
 | `POST /api/staff/report/{id}/resolve` + | Staff | Close a report and resume a paused trade |
 | `POST /api/staff/report/{id}/cancel` + | Staff | End the paused trade and close its reports. Needs `reason` |
+| `POST /api/staff/trade/{offer}/cancel` + | Staff | End a reserved trade after looking into it. Needs `reason` |
 | `POST /api/staff/account/{id}/promote`, `demote` + | Administrator | Moderator access |
 | `POST /api/rules`, `POST /api/staff/rule/{id}/remove` + | Administrator | Restricted terms |
 

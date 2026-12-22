@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Ban, ClipboardCheck, ExternalLink, Flag, LayoutDashboard, LogOut, Menu, PawPrint, ScrollText, Users, X } from "lucide-react";
+import { Ban, ClipboardCheck, ExternalLink, Flag, Handshake, LayoutDashboard, LogOut, Menu, PawPrint, ScrollText, Users, X } from "lucide-react";
 import { LangSwitch, Spinner, ThemeSwitch } from "@pfe/shared/bits";
 import { useSession } from "@pfe/shared/session";
 import { Button, Card, cn } from "@pfe/shared/ui";
@@ -12,6 +12,7 @@ const NAV = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/queue", label: "Review queue", icon: ClipboardCheck },
   { href: "/reports", label: "Reports", icon: Flag },
+  { href: "/trades", label: "Reserved trades", icon: Handshake },
   { href: "/rules", label: "Restricted terms", icon: Ban },
   { href: "/accounts", label: "Staff access", icon: Users, admin: true },
   { href: "/audit", label: "Audit log", icon: ScrollText },

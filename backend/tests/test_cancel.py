@@ -120,3 +120,31 @@ async def test_the_audit_log_hides_the_private_note(world):
     items = (await (await world.staff()).get(f"/staff/events?target={offer['id']}"))["items"]
     row = next(i for i in items if i["kind"] == "cancelled")
     assert row["state"] == "closed" and row["detail"] is None
+
+
+async def test_staff_see_stalled_reservations_and_can_end_them(world):
+    seller, buyer, lot, offer = await world.reserved()
+    _, _, _, newer = await world.reserved()
+    await seller.post(f"/offers/{offer['id']}/confirm")
+    staff = await world.staff()
+    await buyer.get("/staff", 403)
+    rows = (await staff.get("/staff"))["reservations"]
+    assert [r["id"] for r in rows] == [offer["id"], newer["id"]]  # longest waiting first
+    row = rows[0]
+    assert (row["seller"]["confirmed"], row["buyer"]["confirmed"], row["paused"]) == (True, False, False)
+    assert row["buyer"]["phone"] == buyer.phone and "amount" not in str(row)
+
+    path = f"/staff/trade/{offer['id']}/cancel"
+    await buyer.post(path, WHY, 403)
+    await staff.post("/staff/trade/none/cancel", WHY, 404)
+    await staff.post(path, {}, 422)
+    await staff.post(path, WHY)
+    await staff.post(path, WHY, 409)
+    assert await lot_status(seller, lot) == "pending"
+    assert [r["id"] for r in (await staff.get("/staff"))["reservations"]] == [newer["id"]]
+
+
+async def test_staff_list_marks_a_paused_trade(world):
+    seller, buyer, lot, offer = await world.reserved()
+    await buyer.post(f"/report/{lot['id']}", {"reason": "The animals look ill"}, 201)
+    assert (await (await world.staff()).get("/staff"))["reservations"][0]["paused"] is True

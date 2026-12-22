@@ -49,7 +49,7 @@ profiles to be buyer and seller at once: they share one sign-in cookie. Each pho
 |---|---|
 | Backend tests, in a throwaway database | `docker compose -f docker-compose.test.yml run --rm tests` |
 | Live smoke test of the running demo | `docker compose exec api python smoke.py` |
-| Search speed with 10,000 lots (NFR-01) | `docker compose -f docker-compose.test.yml run --rm load` |
+| Search speed with 10,000 lots (NFR-01), one minute | `docker compose -f docker-compose.test.yml run --rm load` |
 | Restore the newest backup (NFR-04) | `docker compose -f docker-compose.restore.yml run --rm check` |
 | Khmer strings complete | `npm run check` in `frontend` |
 | Types | `npx tsc --noEmit` in `frontend/web` and `frontend/admin` |
