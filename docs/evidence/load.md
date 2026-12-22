@@ -39,6 +39,20 @@ An earlier five-minute run the same day **failed**: p95 1,857 ms and 33 failures
 restarted API processes that did not answer within 5 seconds while the laptop was busy, and kept stopping their
 replacements. The limit is now 60 seconds. No process was restarted in the run above.
 
+## After the district and commune lists
+
+The formal run above predates the lists. That evening, with another project's database using more than one processor
+core, one-minute runs of the code before and after the change took turns:
+
+| Code | p95, first run | p95, second run |
+|---|---|---|
+| Before the lists | 1,529 ms | 2,590 ms |
+| With the lists | 589 ms | 1,528 ms |
+
+**All four missed the target**, so they show only that the lists did not slow search. No search failed with the lists.
+One more run was dropped because its API container stopped before the test began; the cause was not found.
+**To do:** repeat the five-minute run on a quiet machine, and on the real server.
+
 ## Query plans, shortened
 
 ```
