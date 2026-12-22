@@ -1,0 +1,6 @@
+# Linux containers run these files, so they keep Linux line endings on Windows too.
+* text=auto eol=lf
+*.webp binary
+*.docx binary
+*.pdf binary
+*.woff2 binary

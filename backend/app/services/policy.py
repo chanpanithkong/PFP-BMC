@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Event
+from app.services.places import resolve
 
 SPECIES: dict[str, tuple[str, str]] = {
     "cattle": ("Cattle", "គោ"),
@@ -95,8 +96,11 @@ def screen(parts: Iterable[str], rules: Iterable[str] = ()) -> tuple[list[str], 
     return restricted, [t for t in REVIEW if any(_matches(x, t) for x in texts)]
 
 
-def free_text(data: dict, district: str = "", commune: str = "") -> list[str]:
-    return [data.get(k) or "" for k in ("title", "breed", "vaccine", "lineage", "notes")] + [district, commune]
+def free_text(data: dict, province: str, district: str, commune: str) -> list[str]:
+    # Official place names are not screened: several communes are named after elephants. Older lots hold typed places.
+    listed = resolve(province, district, commune)
+    places = [name for name, row in zip((district, commune), listed) if not row]
+    return [data.get(k) or "" for k in ("title", "breed", "vaccine", "lineage", "notes")] + places
 
 
 async def active_rules(db: AsyncSession) -> list[Event]:

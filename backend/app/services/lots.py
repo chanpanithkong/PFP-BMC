@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Account, Listing, Offer, now
 from app.services.events import record
+from app.services.places import resolve
 from app.services.policy import free_text, rule_terms, screen
 from app.services.pricing import both
 
@@ -50,7 +51,7 @@ async def release(db: AsyncSession, offer: Offer, lot: Listing, actor: str, revi
     """
     offer.status = "closed"
     record(db, actor, offer.id, "cancelled", state="closed", **body)
-    restricted, _ = screen(free_text(lot.data, lot.district, lot.commune), await rule_terms(db))
+    restricted, _ = screen(free_text(lot.data, lot.province, lot.district, lot.commune), await rule_terms(db))
     if restricted or review:
         lot.status, lot.certified = "pending", False
         lot.data = lot.data | {"flags": [*lot.data.get("flags", []), *(f"restricted:{t}" for t in restricted)]}
@@ -69,6 +70,7 @@ def is_public(lot: Listing, at: datetime | None = None) -> bool:
 
 def lot_out(lot: Listing, owner: Account, private: bool = False) -> dict:
     d = lot.data
+    district, commune = resolve(lot.province, lot.district, lot.commune)
     fields = ("title", "breed", "age", "kg", "sex", "quantity", "vaccine", "lineage", "notes", "price", "currency", "negotiable")
     out = {
         "id": lot.id,
@@ -82,6 +84,8 @@ def lot_out(lot: Listing, owner: Account, private: bool = False) -> dict:
         "province": lot.province,
         "district": lot.district,
         "commune": lot.commune,
+        "district_km": district[1] if district else lot.district,
+        "commune_km": commune[1] if commune else lot.commune,
         "photo": d.get("photo"),
         "video": d.get("video"),
         "certified": lot.certified,

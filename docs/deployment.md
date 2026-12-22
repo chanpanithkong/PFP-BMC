@@ -2,14 +2,12 @@
 
 The local demo works. Do not launch until every open item below is closed.
 
-| Gate | State on 20 December 2026 |
+| Gate | State on 22 December 2026 |
 |---|---|
-| NFR-01 search speed | Short run passed, formal five-minute run open. See below |
-| NFR-02 both languages at 360 and 1280 px | Every page opened in Edge. A Khmer reader should still review the wording |
-| NFR-03 TLS | **Open.** `nginx/nginx.tls.conf` is written but was never run, because there is no certificate |
-| NFR-03 cookies, limits, private ports, replay, origins | Done and tested |
-| NFR-03 secret rotation | Manual procedure below, not rehearsed |
-| NFR-04 restore | Passed on demo data in under a minute. Repeat with production-size data |
+| NFR-01 search speed | Passed on a laptop, five minutes. [Evidence](evidence/load.md). Repeat on the real server |
+| NFR-02 languages, widths, keyboard | Passed. [Evidence](evidence/keyboard.md). **Open:** review by a Khmer reader |
+| NFR-03 security | Passed with a test certificate. [Evidence](evidence/security.md). **Open:** a real certificate |
+| NFR-04 backup and restore | Passed on demo data. [Evidence](evidence/restore.md). **Open:** choose the folder for second copies |
 | NFR-05 expert approval | **Open.** Species policy, documents, movement rules, privacy, provider terms, disputes |
 | Text message provider | **Open.** Without one, only demo numbers can sign in |
 | KHQR provider | **Open.** Deposits are notes between the two parties |
@@ -17,27 +15,22 @@ The local demo works. Do not launch until every open item below is closed.
 
 ## Production settings
 
-In `.env`: `DEMO=false`, `COOKIE_SECURE=true`, new random secrets, and `PUBLIC_ORIGINS` set to the https address. Mount
-`nginx/nginx.tls.conf` in place of `nginx/nginx.conf`, mount the certificate at `/etc/nginx/tls`, and publish ports 80
-and 443. Do not run `seed.py`.
+In `.env`: `DEMO=false`, `COOKIE_SECURE=true`, new random secrets, `HTTP_PORT=80`, `HTTPS_PORT=443`, `PUBLIC_ORIGINS` set
+to the https address, and `TLS_DIR` set to the folder with `fullchain.pem` and `privkey.pem`. Do not run `seed.py`. Then:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
+```
 
 `SMS_WEBHOOK_URL` receives a POST with the phone and the code, and `SMS_WEBHOOK_TOKEN` as a bearer token.
 
 ## Search speed (NFR-01)
 
-Measured on 20 December 2026 on a 4-core i7-1165G7 laptop that also ran the database, the load client and other projects.
-10,000 available lots, 100 readers, 60 seconds each, directly against the API (nginx not included):
+The five-minute run passed with readers who pause about one second between searches: p95 185 ms, no failures. The SRS does
+not say how fast a reader searches. **With no pause at all, this laptop misses the target** (p95 1,764 ms in a one-minute
+run on 20 December). Processor time is the limit; the queries take 1 to 3 ms and use the indexes.
 
-| Reader behaviour | Searches per second | p50 | p95 | p99 | Failures |
-|---|---|---|---|---|---|
-| Pauses about 1 second between searches | 98 | 13 ms | 57 ms | 217 ms | 0 of 5,896 |
-| Never pauses | 149 | 504 ms | 1,764 ms | 2,847 ms | 0 of 8,918 |
-
-The SRS does not say how fast a reader searches. **If it means back-to-back searches, this laptop misses the target.**
-Short trials without pauses varied from 149 to 255 searches per second. The limit is processor time: the queries
-themselves take 1 to 3 ms and use the indexes. `loadtest.py prepare` prints the query plans.
-
-The formal run, on the production server size:
+Repeat it on the production server size:
 
 ```powershell
 $env:LOAD_SECONDS=300; docker compose -f docker-compose.test.yml run --rm load
@@ -48,8 +41,12 @@ open 15 database connections and PostgreSQL allows 100 in total.
 
 ## Backup and restore (NFR-04)
 
-The `backup` service copies the database and files once a day and keeps 14 days. The copies stay on the same machine:
-**send them to another one before launch.** A failure prints `BACKUP FAILED` in its log.
+The `backup` service copies the database and files once a day and keeps 14 days. A failure prints `BACKUP FAILED` in its log.
+
+**Before launch, set `BACKUP_COPY_DIR` in `.env`** to a folder on another disk or a network share, then run
+`docker compose up -d backup`. Each backup is then also copied there and compared. A failed copy prints
+`SECOND COPY FAILED`. Nothing in that folder is ever deleted. The copies hold phone numbers, chats and private documents,
+so limit who can open the folder.
 
 This rebuilds the newest copy in a separate project, compares row counts and opens private files:
 
@@ -63,7 +60,9 @@ docker compose -f docker-compose.restore.yml down
 
 ## Changing secrets
 
-- `JWT_SECRET`: edit `.env`, then `docker compose up -d api worker`. Open pages renew their token with the cookie.
+All three were rehearsed on 22 December 2026. With HTTPS, add both `-f` files to each command.
+
+- `JWT_SECRET`: edit `.env`, then `docker compose up -d api worker`. **Everyone is signed out** and signs in again.
 - `POSTGRES_PASSWORD`: run `ALTER USER pfe PASSWORD '...'` in the database first, then edit `.env` and run
   `docker compose up -d`.
 - `MINIO_ROOT_PASSWORD`: edit `.env`, then `docker compose up -d`.

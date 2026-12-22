@@ -76,12 +76,52 @@ async def console(me: Staff, db: DB):
             }
             for e, lot, who in reports
         ],
+        "reservations": await _reservations(db),
         "rules": {
             "custom": [{"id": r.id, "text": r.body["text"], "at": r.created_at} for r in await active_rules(db)],
             "built_in": list(RESTRICTED),
         },
         "counts": await _metrics(db),
     }
+
+
+async def _reservations(db: DB) -> list[dict]:
+    """Reserved trades, longest waiting first, so that staff can look into stalled ones (SRS section 23).
+
+    Staff get what they need to reach both people. The chat, the amount and receipts stay private.
+    """
+    buyer, seller = aliased(Account), aliased(Account)
+    since = select(func.max(Event.created_at)).where(Event.target == Offer.id, Event.kind == "accepted").scalar_subquery()
+    rows = (
+        await db.execute(
+            select(Offer, Listing, buyer, seller, since.label("since"))
+            .join(Listing, Listing.id == Offer.lot)
+            .join(buyer, buyer.id == Offer.buyer)
+            .join(seller, seller.id == Listing.owner)
+            .where(Offer.status == "reserved")
+            .order_by(since, Offer.id)
+            .limit(100)
+        )
+    ).all()
+    ids = [offer.id for offer, *_ in rows]
+    confirms = await db.execute(select(Event.target, Event.actor).where(Event.target.in_(ids), Event.kind == "confirm"))
+    confirmed = {(target, actor) for target, actor in confirms}
+    paused = {e.body.get("dispute") for e in await db.scalars(open_reports().where(Event.body["dispute"].astext.in_(ids)))}
+
+    def person(offer: Offer, account: Account) -> dict:
+        return {"id": account.id, "name": account.name, "phone": account.phone, "confirmed": (offer.id, account.id) in confirmed}
+
+    return [
+        {
+            "id": offer.id,
+            "since": at,
+            "paused": offer.id in paused,
+            "listing": {"id": lot.id, "title": lot.data["title"]},
+            "buyer": person(offer, b),
+            "seller": person(offer, s),
+        }
+        for offer, lot, b, s, at in rows
+    ]
 
 
 async def _metrics(db: DB) -> dict:
@@ -163,7 +203,8 @@ async def decide(kind: str, target_id: str, action: str, me: Staff, db: DB, body
         ("listing", "approve"): _approve_lot,
         ("listing", "reject"): _reject_lot,
         ("report", "resolve"): _resolve_report,
-        ("report", "cancel"): _cancel_trade,
+        ("report", "cancel"): _cancel_reported,
+        ("trade", "cancel"): _cancel_trade,
         ("account", "promote"): _set_role,
         ("account", "demote"): _set_role,
         ("rule", "remove"): _remove_rule,
@@ -203,7 +244,7 @@ async def _approve_lot(db: DB, me: Account, target_id: str, action: str, body: D
     owner = await db.get(Account, lot.owner)
     if owner.status != "approved":
         raise HTTPException(409, "Approve the seller before publishing their lots")
-    restricted, _ = screen(free_text(lot.data, lot.district, lot.commune), await rule_terms(db))
+    restricted, _ = screen(free_text(lot.data, lot.province, lot.district, lot.commune), await rule_terms(db))
     if restricted:
         raise HTTPException(409, "A restricted term prevents publication")
     files = [lot.data[k] for k in ("photo", "video", "certificate") if lot.data.get(k)]
@@ -258,23 +299,33 @@ async def _resolve_report(db: DB, me: Account, target_id: str, action: str, body
     return {"id": report.id, "status": "resolved"}
 
 
-async def _cancel_trade(db: DB, me: Account, target_id: str, action: str, body: DecisionIn) -> dict:
-    """End a disputed reservation, close its reports and send the lot back to review."""
-    if len(body.reason) < 3:
-        raise HTTPException(422, "Give a reason. Both parties see it.")
-    await lock_policy(db, exclusive=False)
+async def _cancel_reported(db: DB, me: Account, target_id: str, action: str, body: DecisionIn) -> dict:
+    """End the reservation that this report pauses."""
     report = await db.scalar(open_reports().where(Event.id == target_id))
     if not report or not report.body.get("dispute"):
         raise HTTPException(409, "This report does not pause a trade")
-    lot = await _lock_lot(db, me, report.target)
+    return await _cancel_trade(db, me, report.body["dispute"], action, body, report_id=target_id)
+
+
+async def _cancel_trade(db: DB, me: Account, target_id: str, action: str, body: DecisionIn, report_id: str = "") -> dict:
+    """End a reservation after staff looked into it, close its reports and send the lot back to review."""
+    if len(body.reason) < 3:
+        raise HTTPException(422, "Give a reason. Both parties see it.")
+    lot_id = await db.scalar(select(Offer.lot).where(Offer.id == target_id))
+    if not lot_id:
+        raise HTTPException(404, "Trade not found")
+    await lock_policy(db, exclusive=False)
+    lot = await _lock_lot(db, me, lot_id)
     offer = await db.scalar(
-        select(Offer).where(Offer.id == report.body["dispute"]).with_for_update().execution_options(populate_existing=True)
+        select(Offer).where(Offer.id == target_id).with_for_update().execution_options(populate_existing=True)
     )
     if offer.buyer == me.id:
         raise HTTPException(403, "You cannot decide on your own account or lots")
-    # Read again under the listing lock: another moderator may have closed the report meanwhile.
+    if offer.status != "reserved":
+        raise HTTPException(409, "This trade is not reserved")
+    # Read under the listing lock: another moderator may have closed the report meanwhile.
     reports = (await db.scalars(open_reports().where(Event.target == lot.id, Event.body["dispute"].astext == offer.id))).all()
-    if offer.status != "reserved" or target_id not in {r.id for r in reports}:
+    if report_id and report_id not in {r.id for r in reports}:
         raise HTTPException(409, "This report is not open")
     await release(db, offer, lot, me.id, review=True, note=body.reason, by="staff")
     for r in reports:
@@ -311,7 +362,7 @@ async def add_rule(body: RuleIn, me: Admin, db: DB):
     owners, buyers = [], []
     published = (await db.scalars(select(Listing).where(Listing.status == "available").order_by(Listing.id))).all()
     for candidate in published:
-        if not screen(free_text(candidate.data, candidate.district, candidate.commune), [body.text])[0]:
+        if not screen(free_text(candidate.data, candidate.province, candidate.district, candidate.commune), [body.text])[0]:
             continue
         lot = await lock_lot(db, candidate.id)
         if lot.status != "available":  # reserved or removed while we scanned

@@ -10,4 +10,5 @@ USER app
 EXPOSE 8000
 # uvicorn reads WEB_CONCURRENCY. Each process may open 15 database connections; PostgreSQL allows 100 in all.
 ENV WEB_CONCURRENCY=4
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# The default of 5 seconds kills healthy processes, and their slow-starting replacements, when the machine is busy.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-worker-healthcheck", "60"]

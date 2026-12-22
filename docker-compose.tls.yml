@@ -1,0 +1,11 @@
+# HTTPS proxy: docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
+# TLS_DIR holds fullchain.pem and privkey.pem.
+services:
+  proxy:
+    ports: !override
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes: !override
+      - ./nginx/nginx.tls.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/routes.conf:/etc/nginx/routes.conf:ro
+      - ${TLS_DIR:?set TLS_DIR to the certificate folder}:/etc/nginx/tls:ro
